@@ -129,8 +129,20 @@ export const CameraRig: React.FC<CameraRigProps> = ({
 }) => {
   const frame = useCurrentFrame();
   const gFrame = Math.max(0, globalFrom + frame);
-  const bass = bassData.length ? (bassData[Math.min(bassData.length - 1, gFrame)] ?? 0) : 0;
   const rms = rmsData.length ? (rmsData[Math.min(rmsData.length - 1, gFrame)] ?? 0) : 0;
+
+  // Smooth bass envelope (8-frame exponential release) — silky subwoofer thump, zero frame-jitter!
+  let smoothBass = 0;
+  if (bassData.length > 0) {
+    let wSum = 0;
+    for (let k = 0; k < 8; k++) {
+      const idx = Math.max(0, Math.min(bassData.length - 1, gFrame - k));
+      const w = Math.exp(-k * 0.35);
+      smoothBass += (bassData[idx] ?? 0) * w;
+      wSum += w;
+    }
+    smoothBass = wSum > 0 ? smoothBass / wSum : 0;
+  }
 
   const cam = sampleCam(frame, shots);
 
@@ -142,15 +154,14 @@ export const CameraRig: React.FC<CameraRigProps> = ({
   const driftRy = Math.cos(t * 0.73) * 1.3 * handheld;
   const driftRz = Math.sin(t * 0.61) * 0.55 * handheld;
 
-  // Musical bass micro-punch (engages only above threshold)
-  const kick = Math.max(0, bass - 0.52) * 2.1 * audioPunch;
-  const zKick = kick * 44;
-  const rzKick = Math.sin(gFrame * 0.9) * kick * 0.85;
+  // Silky subwoofer Z-swell (no high-frequency roll jitter that looks like lag after 30fps compression)
+  const kick = Math.max(0, smoothBass - 0.48) * 1.45 * audioPunch;
+  const zKick = kick * 26;
 
   // Automatic optical motion blur on fast camera whips
   const motionBlur = Math.min(8, Math.max(0, (cam.vel - 18) * 0.14));
   const totalBlur = cam.blur + motionBlur;
-  const rmsScale = 1 + rms * 0.016 * audioPunch;
+  const rmsScale = 1 + rms * 0.012 * audioPunch;
 
   return (
     <AbsoluteFill
@@ -163,7 +174,7 @@ export const CameraRig: React.FC<CameraRigProps> = ({
       <AbsoluteFill
         style={{
           transformStyle: "preserve-3d",
-          transform: `translate3d(${(cam.x + driftX).toFixed(2)}px, ${(cam.y + driftY).toFixed(2)}px, ${(cam.z + zKick).toFixed(2)}px) rotateX(${(cam.rx + driftRx).toFixed(2)}deg) rotateY(${(cam.ry + driftRy).toFixed(2)}deg) rotateZ(${(cam.rz + driftRz + rzKick).toFixed(2)}deg) scale(${(cam.scale * rmsScale).toFixed(4)})`,
+          transform: `translate3d(${(cam.x + driftX).toFixed(2)}px, ${(cam.y + driftY).toFixed(2)}px, ${(cam.z + zKick).toFixed(2)}px) rotateX(${(cam.rx + driftRx).toFixed(2)}deg) rotateY(${(cam.ry + driftRy).toFixed(2)}deg) rotateZ(${(cam.rz + driftRz).toFixed(2)}deg) scale(${(cam.scale * rmsScale).toFixed(4)})`,
           filter: totalBlur > 0.15 ? `blur(${totalBlur.toFixed(2)}px)` : undefined,
           willChange: "transform",
         }}
